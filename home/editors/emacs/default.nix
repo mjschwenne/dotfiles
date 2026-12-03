@@ -157,7 +157,5 @@ in
       source = ./mjs;
       recursive = true;
     };
-    ".emacs.d/logo.webp".source = ./mjs/emacs.webp;
-    ".emacs.d/words.txt".source = ./lang-english.txt;
   };
 }

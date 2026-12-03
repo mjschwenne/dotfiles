@@ -239,7 +239,7 @@
   :defer nil
   :diminish evil-snipe-local-mode
   :custom ((evil-snipe-smart-case t)
-           (evil-snipe-override-evil-repeat-keys nil)
+           (evil-snipe-override-evil-repeat-keys t)
            (evil-snipe-tab-increment t))
   :config
   (evil-snipe-mode +1)
@@ -1176,8 +1176,7 @@ reversion. This resizes the popup to match its contents."
   "n T"   '("Tag View" . org-tags-view))
 
 (setq safe-local-variable-directories '("/home/mjs/workspace/pollux/"
-                                        "/home/mjs/workspace/pollux-report/"
-                                        "/home/mjs/workspace/everparse/")
+                                        "/home/mjs/workspace/fail-chor/")
       safe-local-variable-values
       '((mjs/org-auto-tags--current-list quote ("great_basin"))
         (mjs/org-auto-tags--current-list "great_basin")
@@ -2506,6 +2505,7 @@ including the one `TeX-command-run-all' takes."
     "e" '("Insert Environment" . LaTeX-environment)
     "i" '("Indent Line" . LaTeX-indent-line)
     "m" '("Insert Macro" . TeX-insert-macro)
+    "S" '("Re-apply Style". TeX-normal-mode)
     "t" '("Insert Citation" . citar-insert-citation)
     "v" '("View PDF" . TeX-view)))
 
