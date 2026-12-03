@@ -26,6 +26,7 @@
 
     keymapp
     cook-cli
+    qFlipper
 
     # Networking
     qbittorrent
