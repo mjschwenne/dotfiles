@@ -39,8 +39,8 @@
 (defun mjs/yank-buffer-path (&optional root)
   "Copy the current buffer's path to the kill ring."
   (interactive)
-  (if-let (filename (or (buffer-file-name (buffer-base-buffer))
-                        (bound-and-true-p list-buffers-directory)))
+  (if-let* (filename (or (buffer-file-name (buffer-base-buffer))
+                         (bound-and-true-p list-buffers-directory)))
       (let ((path (abbreviate-file-name
                    (if root
                        (file-relative-name filename root)
@@ -74,9 +74,9 @@ confirmation. FORCE-P can also be invoked with the prefix argument."
   "Delete the file associated with `current-buffer'.
 If TRASH is non-nil, the file is deleted without being moved to trash."
   (interactive "P")
-  (when-let ((file (or (buffer-file-name)
-                       (user-error "Current buffer is not visiting a file")))
-             ((y-or-n-p "Delete this file? ")))
+  (when-let* ((file (or (buffer-file-name)
+                        (user-error "Current buffer is not visiting a file")))
+              ((y-or-n-p "Delete this file? ")))
     (delete-file file trash)
     (kill-buffer (current-buffer))
     ;; If recentf mode is enabled, pruge the file from the list of
