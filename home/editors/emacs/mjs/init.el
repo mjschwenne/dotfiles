@@ -612,7 +612,7 @@
     "P F" '("Find File (Other)" . projectile-find-file-other-window)
     "P s" '("Search"            . projectile-ripgrep)
     "P S" `("Search (regex)"    . ,(lambda () (interactive) (let ((current-prefix-arg '(4)))
-                                                         (call-interactively #'projectile-ripgrep))
+                                                              (call-interactively #'projectile-ripgrep))
                                      ))
     "P k" '("Kill Buffers"      . projectile-kill-buffers)
     "P i" '("Invalidate Cache"  . projectile-invalidate-cache)
@@ -3058,6 +3058,10 @@ Override buffer-locally via dir-locals to customize per-project.")
            "M-." #'fstar-subp-advance-or-retract-to-point)
   :custom-face (fstar-subp-overlay-processed-face ((t (:background
                                                        ,(plist-get base16-stylix-theme-colors :base02))))))
+
+(use-package lean4-mode
+  :ensure nil
+  :mode ("\\.lean\\'" . lean4-mode))
 
 (use-package protobuf-mode
   :mode ("\\.proto\\'" . protobuf-mode))
