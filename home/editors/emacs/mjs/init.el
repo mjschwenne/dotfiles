@@ -612,7 +612,7 @@
     "P F" '("Find File (Other)" . projectile-find-file-other-window)
     "P s" '("Search"            . projectile-ripgrep)
     "P S" `("Search (regex)"    . ,(lambda () (interactive) (let ((current-prefix-arg '(4)))
-                                                         (call-interactively #'projectile-ripgrep))
+                                                              (call-interactively #'projectile-ripgrep))
                                      ))
     "P k" '("Kill Buffers"      . projectile-kill-buffers)
     "P i" '("Invalidate Cache"  . projectile-invalidate-cache)
@@ -694,6 +694,8 @@ out the way a dashboard-less Emacs would.  Later calls, such as
                                       "\\*Embark Actions\\*"
                                       cfw:details-mode
                                       vterm-mode
+                                      justl-mode
+                                      "\\*just\\*"
                                       ))
   (popper-display-control nil)
   (popper-mode-line "")
@@ -717,6 +719,10 @@ out the way a dashboard-less Emacs would.  Later calls, such as
                             display-buffer-pop-up-window)
                            (mode . (helpful-mode help-mode Info-mode))
                            (dedicated . t))
+                          ("\\*just" display-buffer-in-direction
+                           (direction . bottom)
+                           (window-height . 0.3)
+                           (inhibit-same-window . nil))
                           ("\\*vterm\\*" display-buffer-in-direction
                            (direction . bottom)
                            (window . root)
@@ -2761,9 +2767,6 @@ Override buffer-locally via dir-locals to customize per-project.")
   :ensure nil
   :mode ("\\.md\\'" . markdown-modern-mode))
 
-(use-package quarto-mode
-  :mode ("\\.qmd\\'" . poly-quarto-mode))
-
 (use-package ledger-mode
   :mode ("\\.ldg\\'" . ledger-mode)
   :custom (ledger-clear-whole-transactions 1)
@@ -3163,6 +3166,19 @@ Won't forward the buffer to chained formatters if successful."
 
 (use-package kdl-mode
   :mode "\\.kdl\\'")
+
+(use-package just-ts-mode
+  :mode "justfile\\'"
+  :general (mjs-leader-def :keymaps 'just-ts-mode-map
+             "f" '("Format" . just-ts-format-buffer)))
+
+(use-package justl
+  :commands (justl-exec-recipe-in-dir justl)
+  :general
+  (:states 'normal :keymaps 'justl-mode-map
+           "RET" #'justl-exec-recipe)
+  (mjs-local-leader-def :keymaps 'typst-ts-mode-map
+    "e" '("Exec" . justl-exec-recipe-in-dir)))
 
 ;; Restore garbage collection and file name handler after init
 (add-hook 'emacs-startup-hook

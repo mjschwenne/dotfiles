@@ -1,3 +1,4 @@
+# -*- mode: snippet -*-
 # key: o+
 # name: oplus
 # condition: (and (texmathp) 'auto)

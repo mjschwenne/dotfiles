@@ -1,7 +1,7 @@
 # -*- mode: snippet -*-
-# name: set
-# key: set
-# condition: (and (texmathp) 'auto)
+# name: Set
+# key: \set
+# condition: (and (texmathp) (quote auto))
 # group: math
 # --
 \\left\\{ $1 \\right\\}$0
