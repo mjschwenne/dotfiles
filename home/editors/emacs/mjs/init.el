@@ -3062,6 +3062,10 @@ Override buffer-locally via dir-locals to customize per-project.")
   :custom-face (fstar-subp-overlay-processed-face ((t (:background
                                                        ,(plist-get base16-stylix-theme-colors :base02))))))
 
+(use-package lean4-mode
+  :ensure nil
+  :mode ("\\.lean\\'" . lean4-mode))
+
 (use-package protobuf-mode
   :mode ("\\.proto\\'" . protobuf-mode))
 

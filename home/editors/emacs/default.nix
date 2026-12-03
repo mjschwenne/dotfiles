@@ -100,6 +100,15 @@ in
           ;
         inherit (super) melpaBuild;
       };
+      lean4-mode = pkgs.callPackage ./emacs-pkgs/lean4-mode.nix {
+        inherit (pkgs) fetchFromGitHub gnumake;
+        inherit (super)
+          melpaBuild
+          dash
+          lsp-mode
+          magit-section
+          ;
+      };
     };
 
     # Everything from init.el, plus the packages that aren't declared there.
@@ -129,6 +138,7 @@ in
         epkgs.markdown-modern
         epkgs.consult-ripfd
         epkgs.emacs-reader
+        epkgs.lean4-mode
       ];
   };
 
