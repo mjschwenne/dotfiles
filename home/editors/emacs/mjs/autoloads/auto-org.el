@@ -635,31 +635,31 @@ hence \"everywhere\"."
 ;;;###autoload
 (defun mjs/hugo-blowfish-thumbnail (&rest args)
   (interactive)
-  (if-let ((hugo-info (org-collect-keywords '("hugo_base_dir" "hugo_section")))
-           (base-dir (nth 1 (nth 0 hugo-info)))
-           (base-section (nth 1 (nth 1 hugo-info)))
-           (thumbnail (or (org-entry-get (point) "blowfish_thumbnail")
-                          (nth 1 (car (org-collect-keywords '("blowfish_thumbnail"))))))
-           (thumbnail-path (file-name-concat base-dir "assets"
-                                             thumbnail))
-           (bundle-name (or (org-entry-get (point) "export_hugo_bundle")
-                            (nth 1 (car (org-collect-keywords '("hugo_bundle"))))))
-           (dest-path (concat
-                       (file-name-concat base-dir
-                                         "content"
-                                         base-section
-                                         bundle-name
-                                         "featured")
-                       (file-name-extension thumbnail t))))
+  (if-let* ((hugo-info (org-collect-keywords '("hugo_base_dir" "hugo_section")))
+            (base-dir (nth 1 (nth 0 hugo-info)))
+            (base-section (nth 1 (nth 1 hugo-info)))
+            (thumbnail (or (org-entry-get (point) "blowfish_thumbnail")
+                           (nth 1 (car (org-collect-keywords '("blowfish_thumbnail"))))))
+            (thumbnail-path (file-name-concat base-dir "assets"
+                                              thumbnail))
+            (bundle-name (or (org-entry-get (point) "export_hugo_bundle")
+                             (nth 1 (car (org-collect-keywords '("hugo_bundle"))))))
+            (dest-path (concat
+                        (file-name-concat base-dir
+                                          "content"
+                                          base-section
+                                          bundle-name
+                                          "featured")
+                        (file-name-extension thumbnail t))))
       (copy-file thumbnail-path dest-path t)
     (user-error "Could not move blowfish thumbnail image.")))
 
 ;;;###autoload
 (defun mjs/parent-tag (tag)
   "Search `org-tag-persistent-alist' for the parent of TAG"
-  (if-let ((end-idx (cl-position `(,tag) org-tag-persistent-alist :test #'equal))
-		   (group-start-idx (cl-position '(:grouptags) org-tag-persistent-alist
-										 :test #'equal :from-end t :end end-idx)))
+  (if-let* ((end-idx (cl-position `(,tag) org-tag-persistent-alist :test #'equal))
+		    (group-start-idx (cl-position '(:grouptags) org-tag-persistent-alist
+										  :test #'equal :from-end t :end end-idx)))
 
 	  (car (nth (- group-start-idx 1) org-tag-persistent-alist))))
 
@@ -679,12 +679,12 @@ Returns a list including TAG itself."
 ;;;###autoload
 (defun mjs/children-tags (tag)
   "Search `org-tag-persistent-alist' for the children of TAG"
-  (if-let ((group-head-idx (cl-position `(,tag) org-tag-persistent-alist
-                                        :test #'equal :from-end t))
-           (group-p (equal '(:grouptags) (nth (+ 1 group-head-idx)
-                                              org-tag-persistent-alist)))
-           (group-end-idx (cl-position '(:endgrouptag) org-tag-persistent-alist
-                                       :test #'equal :start group-head-idx)))
+  (if-let* ((group-head-idx (cl-position `(,tag) org-tag-persistent-alist
+                                         :test #'equal :from-end t))
+            (group-p (equal '(:grouptags) (nth (+ 1 group-head-idx)
+                                               org-tag-persistent-alist)))
+            (group-end-idx (cl-position '(:endgrouptag) org-tag-persistent-alist
+                                        :test #'equal :start group-head-idx)))
       (-flatten-n 1 (cl-subseq org-tag-persistent-alist
                                (+ 2 group-head-idx) group-end-idx))))
 
