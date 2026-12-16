@@ -1030,10 +1030,11 @@ advice."
            (diff-hl-fringe-bmp-function #'mjs/diff-hl-type-at-pos-fn)
            (diff-hl-global-modes '(not image-mode pdf-view-mode))
            (vc-git-diff-switches '("--histogram"))
+           (diff-hl-disable-on-remote nil) ;; Turn to t to complete remove gutter on remote hosts
            (diff-hl-flydiff-delay 0.5)
            (diff-hl-update-async nil)
            (diff-hl-show-staged-changes nil))
-  :hook (diff-hl-mode . diff-hl-flydiff-mode)
+  :hook (diff-hl-mode . mjs/diff-hl-flydiff-enable-maybe-h)
   :hook (vc-dir-mode . turn-on-diff-hl-mode)
   :hook (dired-mode . mjs/diff-hl-enable-maybe-h)
   :hook (diff-hl-flydiff-mode . mjs/diff-hl-init-flydiff-mode-h)
@@ -1046,6 +1047,11 @@ advice."
     (define-fringe-bitmap 'mjs/diff-hl-bitmap bitmap 1 width '(top t))
     (define-fringe-bitmap 'mjs/diff-hl-delete-bitmap
       [216 108 54 27 54 108 216] nil nil 'center))
+  (defun mjs/diff-hl-flydiff-enable-maybe-h ()
+    "Enable `diff-hl-flydiff-mode' except in remote buffers.
+Flydiff polls on an idle timer, which is far too expensive over TRAMP."
+    (unless (file-remote-p default-directory)
+      (diff-hl-flydiff-mode +1)))
   (defun mjs/diff-hl-type-at-pos-fn (type _pos)
     (if (eq type 'delete)
         'mjs/diff-hl-delete-bitmap
@@ -3070,7 +3076,7 @@ Override buffer-locally via dir-locals to customize per-project.")
   :mode ("\\.proto\\'" . protobuf-mode))
 
 (use-package nix-ts-mode
-  :mode "\\.nix\\'"
+  :commands nix-ts-mode
   :hook (nix-ts-mode . eglot-ensure)
   :config
   (with-eval-after-load 'eglot
@@ -3094,7 +3100,15 @@ Override buffer-locally via dir-locals to customize per-project.")
 (use-package eglot
   :ensure nil
   :commands (eglot eglot-ensure)
-  :hook (go-ts-mode . eglot-ensure))
+  :hook (go-ts-mode . eglot-ensure)
+  :config
+  ;; HACK: direct-async passes `-t -t', and TTY newline translation
+  ;; corrupts JSON-RPC Content-Length framing. Force it off for eglot.
+  (defun mjs/eglot-disable-direct-async-a (fn &rest args)
+    "Disable `tramp-direct-async-process' while eglot connects."
+    (cl-letf (((symbol-function 'tramp-direct-async-process-p) #'ignore))
+      (apply fn args)))
+  (advice-add 'eglot--connect :around #'mjs/eglot-disable-direct-async-a))
 
 (use-package consult-eglot
   :commands consult-eglot-symbols)
@@ -3160,6 +3174,7 @@ Won't forward the buffer to chained formatters if successful."
 
 (use-package magit
   :commands magit-status
+  :custom (magit-tramp-pipe-stty-settings 'pty) ; magit/magit#5220
   :general
   (mjs-leader-def :keymaps 'override
     "g" '("Git" . magit-status))
@@ -3183,6 +3198,65 @@ Won't forward the buffer to chained formatters if successful."
            "RET" #'justl-exec-recipe)
   (mjs-local-leader-def :keymaps 'typst-ts-mode-map
     "e" '("Exec" . justl-exec-recipe-in-dir)))
+
+(use-package tramp
+  :ensure nil
+  :defer t
+  :custom ((remote-file-name-inhibit-cache 60)
+           (remote-file-name-inhibit-locks t)
+           (remote-file-name-inhibit-auto-save-visited t)
+           ;; Use out-of-band scp above 1mb instead of inline base64
+           (tramp-copy-size-limit (* 1024 1024))
+           (tramp-use-scp-direct-remote-copying t)
+           ;; NOTE: Emacs 31 already defaults to "scp", which supports
+           ;; direct-async. Do NOT force "ssh" the way Doom does -- it
+           ;; desyncs the :protocol "scp" connection-local profile below.
+           (diff-hl-disable-on-remote t))
+  :config
+  ;; PERF: Run remote processes via `make-process' + ssh directly rather
+  ;; than through TRAMP's shared shell session.
+  ;; See https://coredumped.dev/2025/06/18/making-tramp-go-brrrr
+  (connection-local-set-profile-variables
+   'mjs/remote-direct-async-process
+   '((tramp-direct-async-process . t)))
+  (connection-local-set-profiles
+   '(:application tramp :protocol "scp")
+   'mjs/remote-direct-async-process))
+(use-package tramp
+  :ensure nil
+  :defer t
+  :custom ((remote-file-name-inhibit-cache 60)
+           (remote-file-name-inhibit-locks t)
+           (remote-file-name-inhibit-auto-save-visited t)
+           ;; Use out-of-band scp above 1mb instead of inline base64
+           (tramp-copy-size-limit (* 1024 1024))
+           (tramp-use-scp-direct-remote-copying t))
+  :config
+  ;; PERF: Run remote processes via `make-process' + ssh directly rather
+  ;; than through TRAMP's shared shell session.
+  ;; See https://coredumped.dev/2025/06/18/making-tramp-go-brrrr
+  (connection-local-set-profile-variables
+   'mjs/remote-direct-async-process
+   '((tramp-direct-async-process . t)))
+  (connection-local-set-profiles
+   '(:application tramp :protocol "scp")
+   'mjs/remote-direct-async-process))
+
+(use-package polymode
+  :config
+  (define-hostmode poly-nix-hostmode
+    :mode 'nix-ts-mode)
+  (define-auto-innermode poly-nix-dynamic-innermode
+    :head-matcher "/[*] +[[:alpha:]]+ +[*]/ +''$"
+    :tail-matcher "^[ \t]+''"
+    :mode-matcher (cons "/[*] +\\([[:alpha:]]+\\) +[*]/" 1)
+    :head-mode 'host
+    :tail-mode 'host)
+  (define-polymode poly-nix-mode
+    :hostmode 'poly-nix-hostmode
+    :innermodes '(poly-nix-dynamic-innermode))
+
+  (add-to-list 'auto-mode-alist '("\\.nix" . poly-nix-mode)))
 
 ;; Restore garbage collection and file name handler after init
 (add-hook 'emacs-startup-hook

@@ -77,6 +77,8 @@ let
     graphviz
     viu
     claude-code
+    opencode
+    opencode-desktop
     nh
 
     # Wayland Utilities
