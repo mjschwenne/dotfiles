@@ -10,7 +10,6 @@
     ./mars-hardware.nix
     ./common.nix
     ./graphical.nix
-    # ./applications/nextcloud
     ./applications/immich
     ./applications/copyparty
     ./applications/journal-gen
@@ -74,7 +73,7 @@
       enable = true;
       package = pkgs.caddy.withPlugins {
         plugins = [ "github.com/caddy-dns/porkbun@v0.3.1" ];
-        hash = "sha256-3XnnBdOW8A+LmmcqR94v1ZkyMoMB3EfBWFv0uBzz4cA=";
+        hash = "sha256-YwOZ6e/k4kHk1b88MOejEr0Oa610ogeGPZc0QJxfek8=";
       };
       environmentFile = "${config.sops.secrets."caddy/envfile".path}";
       extraConfig = ''

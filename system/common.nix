@@ -69,8 +69,18 @@
       "uinput"
       "audio"
     ];
-    shell = pkgs.fish;
+    shell = pkgs.bash;
   };
+
+  programs.bash.interactiveShellInit = /* sh */ ''
+    if [[ $(ps --no-header --pid=$PPID --format=comm) != "fish" \
+            && -z ''${BASH_EXECUTION_STRING} \
+            && $TERM != "dumb" ]]
+    then
+        shopt -q login_shell && LOGIN_OPTION='--login' || LOGIN_OPTION=""
+        exec fish $LOGIN_OPTION
+    fi
+  '';
 
   sops = {
     defaultSopsFile = ../file.yaml;
