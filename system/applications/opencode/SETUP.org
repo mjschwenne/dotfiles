@@ -1,0 +1,214 @@
+#+title: OpenCode agent servers on mars: setup
+#+startup: overview
+
+One-time manual steps for the =services.opencode-agents= module in
+[[file:default.nix]]. Do them in order: the secrets must exist in =file.yaml=
+*before* the first deploy, or sops-nix can fail to install every secret on mars.
+
+| Instance | Upstream              | Bot fork                 | Port | URL                                  |
+|----------+-----------------------+--------------------------+------+--------------------------------------|
+| pollux   | mjschwenne/pollux     | mjschwenne-bot/pollux    | 4101 | https://pollux.code.schwennesen.org  |
+| stumble  | splat-group/fail-chor | mjschwenne-bot/fail-chor | 4102 | https://stumble.code.schwennesen.org |
+
+* TODO Talk to the fail-chor collaborators
+- [ ] Explain that an agent will open PRs from =mjschwenne-bot= and that the bot
+  only gets read access to the repo.
+- [ ] Agree on whether =main= should be protected for humans too. The org is on
+  the free plan, so branch protection and rulesets aren't enforced on private
+  repos. Worth checking whether =splat-group= qualifies for a free GitHub Team
+  upgrade through GitHub Education.
+
+* TODO GitHub bot account
+- [ ] Create the =mjschwenne-bot= account (GitHub allows one machine account per
+  person). Turn on 2FA.
+- [ ] Note its numeric user ID: =curl -s https://api.github.com/users/mjschwenne-bot | jq .id=
+- [ ] Put it in =services.opencode-agents.bot.email= in [[file:../../mars.nix]],
+  replacing the =0= in =0+mjschwenne-bot@users.noreply.github.com=.
+- [ ] Optional: in the bot's email settings, turn on "Keep my email addresses private".
+
+* TODO Repository access and forks
+** pollux (public)
+- [ ] As the bot, fork =mjschwenne/pollux=. No collaborator invite is needed:
+  anyone can fork a public repo and open PRs from the fork.
+- [ ] Optional, as yourself: add a ruleset on =mjschwenne/pollux= for the default
+  branch (require a pull request, block force pushes, block deletion). It's free
+  on public repos and protects =main= from human mistakes too.
+** fail-chor (private, splat-group)
+- [ ] Check the default branch name. If it isn't =main=, set
+  =instances.stumble.baseBranch= in [[file:../../mars.nix]].
+- [ ] Org owner: Settings → Member privileges → "Allow forking of private
+  repositories". You're a repo admin, but this setting needs an org owner.
+- [ ] Repo admin: fail-chor Settings → General → "Allow forking".
+- [ ] Invite =mjschwenne-bot= as a collaborator with the *Read* role, and accept as the bot.
+- [ ] As the bot, fork =splat-group/fail-chor=. The fork stays private, and GitHub
+  deletes it if the bot loses access to the upstream.
+- [ ] If fail-chor uses GitHub Actions: Settings → Actions → General → "Fork pull
+  request workflows in private repositories" → turn on "Run workflows from fork
+  pull requests". Otherwise CI won't run on agent PRs. Leave "Send secrets and
+  variables to workflows from fork pull requests" *off*: otherwise an agent PR
+  that edits CI could read the repo's secrets.
+
+** Optional: CI check for protected paths (both repos)
+OpenCode stops the agent's edit tools from touching the protected paths, but a
+shell command could still change them. You review every PR anyway; this makes it
+an explicit failing check. It uses =pull_request_target=, so it runs the
+workflow from the base branch (a PR can't disable it) and never checks out PR
+code. Save as =.github/workflows/agent-guard.yml=. For pollux, add =|^latex/= to the pattern.
+#+begin_src yaml
+name: agent-guard
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  protected-paths:
+    if: github.event.pull_request.user.login == 'mjschwenne-bot'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          bad=$(gh pr diff "$PR" --repo "$GITHUB_REPOSITORY" --name-only \
+            | grep -E '(^|/)flake\.(nix|lock)$|flake-module\.nix$|^\.github/|^(\.opencode/)?opencode\.jsonc?$' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Agent PR changes protected paths:"; echo "$bad"; exit 1
+          fi
+#+end_src
+
+* TODO Project files
+- [ ] Optional cleanup: Pollux's dev shell =shellHook= still reads
+  =../gh_pat.txt= and =../aristotle.txt=. On mars both are missing, so the hook
+  logs two =cat= errors at server start and sets empty variables. That's harmless:
+  =gh= prefers the bot's =GH_TOKEN=. Remove those lines whenever you drop Aristotle.
+- [ ] Skills in =.claude/skills= already load in OpenCode, no rename needed. When
+  you move them, use =.opencode/skills/<id>/SKILL.md= (or =.agents/skills=).
+- [ ] The =lean-lsp= MCP server and the =lean4= skill (lean4-skills) come from the
+  server config, so the repo's =.mcp.json= and Claude plugin setting aren't needed
+  on mars. Pollux's =.claude/settings.json= rule for =latex/= is carried over as
+  =extraProtectedPaths=.
+
+* TODO Bot tokens
+- [ ] As the bot, create a *classic* personal access token for each instance
+  (Settings → Developer settings → Tokens (classic)):
+  - name it after the instance (=mars-pollux=, =mars-stumble=) so each can be revoked alone
+  - scopes: =repo= and =read:org=
+  - set an expiry and a calendar reminder to rotate it
+
+  Classic rather than fine-grained, because a fine-grained token for an org repo
+  needs org approval. The bot's own narrow access is what limits these tokens:
+  read on the upstream, write on its forks.
+
+* TODO Secrets
+- [ ] Generate one server password per instance: =openssl rand -base64 32=
+- [ ] Add both to =file.yaml= with =sops file.yaml=. Each value is a systemd
+  environment file:
+  #+begin_src yaml
+  opencode:
+    pollux:
+      env: |
+        OPENCODE_PASSWORD=<password>
+        GH_TOKEN=<mars-pollux token>
+    stumble:
+      env: |
+        OPENCODE_PASSWORD=<password>
+        GH_TOKEN=<mars-stumble token>
+  #+end_src
+- [ ] Save the passwords in your password manager. You'll need them in the app.
+
+* TODO DNS
+- [ ] At Porkbun, add =pollux.code.schwennesen.org= and =stumble.code.schwennesen.org=
+  the same way as =photos.schwennesen.org= (records pointing at mars's tailnet
+  address). Caddy fetches certificates on its own through the DNS challenge.
+
+* TODO Deploy
+- [ ] In [[file:../../mars.nix]], uncomment the =./applications/opencode= import,
+  the two =*.code.schwennesen.org= Caddy hosts and the =opencode-agents= block.
+- [ ] Commit, then deploy mars (=nh os switch= or =nixos-rebuild switch --flake .#mars=).
+- [ ] Check the egress rules loaded: =sudo iptables -L opencode-egress -n -v= and
+  =sudo ip6tables -L opencode-egress -n -v=.
+- [ ] The two services show as skipped (condition failed) until the repos are
+  cloned. That's expected.
+
+* TODO Clone, log in, start (per instance)
+=opencode-<name>-shell= opens a shell as the instance user, with the server's
+PATH, git config and secrets but without the sandbox. The egress rules still
+apply, because they match on the user. It asks for your sudo password.
+
+** pollux
+- [ ] Clone and set up remotes:
+  #+begin_src sh
+  opencode-pollux-shell
+  git clone https://github.com/mjschwenne/pollux repo
+  cd repo
+  git remote add fork https://github.com/mjschwenne-bot/pollux
+  git remote set-url --push origin DISABLED   # never push upstream, even by accident
+  gh auth status                              # should show mjschwenne-bot via GH_TOKEN
+  exit
+  #+end_src
+- [ ] Log Claude Code in: =opencode-pollux-shell claude auth login=. Open the URL
+  it prints on any device, sign in with your Claude account, paste the code back.
+- [ ] Start it: =sudo systemctl start opencode-pollux= and watch
+  =journalctl -fu opencode-pollux=. The first start builds the dev shell and can
+  take a while.
+** stumble
+- [ ] Same steps, with =https://github.com/splat-group/fail-chor= and
+  =https://github.com/mjschwenne-bot/fail-chor=, =opencode-stumble-shell= and
+  =opencode-stumble=.
+
+* TODO Connect from the app
+- [ ] With the phone on Tailscale, add a server in the OpenCode app:
+  =https://pollux.code.schwennesen.org=, user =opencode=, the instance's password.
+  If the app only accepts a pairing link, run =opencode pair= in
+  =opencode-pollux-shell= and swap =127.0.0.1:4101= in the printed link for the
+  public URL. This step hasn't been tested yet.
+- [ ] In each server, connect the *Claude Agent* provider (=/connect= → Claude
+  Agent), then check that =/models= lists =claude-agent/opus= and
+  =claude-agent/sonnet= (used by the explore and general subagents). If the IDs
+  differ, update =model= / =lightModel= in [[file:default.nix]].
+- [ ] Check =/mcps= shows =lean-lsp= connected after opening a Lean file, and that
+  the =lean4= skill and the repo's =.claude/skills= are listed.
+- [ ] Repeat for stumble.
+
+* TODO Verify the sandbox
+Ask each agent from the app to run these. Every one should fail:
+- [ ] =ls /home/mjs=, =ls /var/lib=, =cat /run/secrets/opencode/pollux/env=
+- [ ] =ls /var/lib/opencode/stumble= (from pollux, and the reverse)
+- [ ] =curl -m5 http://127.0.0.1:2019/config/= (Caddy admin API)
+- [ ] =curl -m5 http://127.0.0.1:4102= (the other instance)
+- [ ] =curl -m5 http://192.168.0.1= and =curl -m5 https://photos.schwennesen.org=
+- [ ] =ssh= to another tailnet machine
+
+Blocked connections show up in =journalctl -k | grep opencode-blocked=.
+
+These should be refused with "Blocked by configuration policy":
+- [ ] Editing =flake.nix=, =flake.lock= or a file under =.github/= with its edit tools
+  (and =latex/= on pollux)
+- [ ] =gh api user=, =git push origin HEAD=
+- [ ] On stumble, =gh pr create= should pause and ask in the app instead
+
+These should work:
+- [ ] =curl -sI https://github.com=, the project's build and tests
+- [ ] A small change end to end: branch, push to =fork=, PR opened on the upstream
+- [ ] =git push origin main= fails, both locally and on GitHub
+- [ ] Sandbox score: =systemd-analyze security opencode-pollux=
+
+* TODO Later
+- [ ] After a week of use, review the "Allow always" approvals each instance has
+  saved, and anything that kept prompting.
+- [ ] Optional: move the Caddy admin API off TCP (=admin unix//run/caddy/admin.sock=).
+- [ ] Token rotation reminders.
+
+* Notes
+- *Dev shell changes*: the server loads the project's dev shell once at start.
+  After a flake change is merged, update the checkout and restart the server:
+  =sudo systemctl restart opencode-<name>=.
+- *Claude login*: each instance has its own login in
+  =/var/lib/opencode/<name>/.claude=. Both share your plan's usage limits. To cut
+  one off, sign that session out at claude.ai, or run
+  =opencode-<name>-shell claude auth logout=.
+- *Not isolated*: the agent can read its own GitHub token and Claude
+  credentials, and can reach the public internet. If either credential leaks,
+  revoke it on its own.

@@ -14,6 +14,8 @@
     ./applications/copyparty
     ./applications/journal-gen
     ./applications/organice
+    # TODO: enable once the fail-chor collaborators agree (applications/opencode/SETUP.org)
+    # ./applications/opencode
     foundry.nixosModules.foundryvtt
   ];
 
@@ -108,8 +110,40 @@
           import ts_host
           reverse_proxy localhost:5000
         '';
+        # TODO: enable with ./applications/opencode
+        # "pollux.code.schwennesen.org".extraConfig = ''
+        #   import ts_host
+        #   reverse_proxy 127.0.0.1:4101
+        # '';
+        # "stumble.code.schwennesen.org".extraConfig = ''
+        #   import ts_host
+        #   reverse_proxy 127.0.0.1:4102
+        # '';
       };
     };
+    # Agent servers, see applications/opencode/SETUP.org
+    # TODO: enable with ./applications/opencode
+    # opencode-agents = {
+    #   enable = true;
+    #   bot = {
+    #     name = "mjschwenne-bot";
+    #     # TODO: replace 0 with the bot's numeric GitHub user ID (SETUP.org)
+    #     email = "0+mjschwenne-bot@users.noreply.github.com";
+    #   };
+    #   instances = {
+    #     pollux = {
+    #       port = 4101;
+    #       upstream = "mjschwenne/pollux";
+    #       # The report is author-only (see the repo's CLAUDE.md)
+    #       extraProtectedPaths = [ "latex/*" ];
+    #     };
+    #     stumble = {
+    #       port = 4102;
+    #       upstream = "splat-group/fail-chor";
+    #       askBeforePR = true;
+    #     };
+    #   };
+    # };
     organice = {
       enable = true;
       port = 5000;
