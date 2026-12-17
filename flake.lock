@@ -298,13 +298,13 @@
       "locked": {
         "lastModified": 1796133861,
         "narHash": "sha256-/uA4L0U03sQkWtnmKgBGnmXWO8NCYjbMsYbglzdSztU=",
-        "owner": "reckenrode",
+        "owner": "nix-foundryvtt",
         "repo": "nix-foundryvtt",
         "rev": "5abd0cfa0cdc93e69367ba6184f934bc1e42034b",
         "type": "github"
       },
       "original": {
-        "owner": "reckenrode",
+        "owner": "nix-foundryvtt",
         "repo": "nix-foundryvtt",
         "type": "github"
       }

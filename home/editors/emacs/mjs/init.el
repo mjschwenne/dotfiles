@@ -109,6 +109,8 @@
                       "C-k" #'evil-window-up
                       "C-l" #'evil-window-right
                       "C-c" #'evil-window-delete)
+  (evil-set-initial-state 'debugger-mode 'normal)
+  (evil-set-initial-state 'help-mode 'normal)
 
   (evil-mode 1))
 
@@ -185,7 +187,7 @@
 (use-package evil-easymotion
   :commands evilem-default-keybindings
   :init (with-eval-after-load 'evil
-          (evilem-default-keybindings ";")))
+          (evilem-default-keybindings "TAB")))
 
 (use-package evil-surround
   :after evil
@@ -904,7 +906,7 @@ out the way a dashboard-less Emacs would.  Later calls, such as
   (corfu-auto t)
   (corfu-quit-no-match t)
   (corfu-preselect 'prompt)
-  (ispell-alternate-dictionary (expand-file-name "words.txt" user-emacs-directory))
+  (ispell-alternate-dictionary (expand-file-name "lang-english.txt" user-emacs-directory))
   :general (:keymaps 'corfu-map
                      "TAB" #'corfu-next
                      [tab] #'corfu-next
@@ -923,7 +925,7 @@ out the way a dashboard-less Emacs would.  Later calls, such as
   (defun mjs/cape-add-elisp-block-capf-h ()
     (add-to-list 'completion-at-point-functions #'cape-elisp-block))
   :custom 
-  (cape-dict-file (expand-file-name "words.txt" user-emacs-directory))
+  (cape-dict-file (expand-file-name "lang-english.txt" user-emacs-directory))
   :hook
   (prog-mode . mjs/cape-add-keyword-capf-h)
   (text-mode . mjs/cape-add-text-capfs-h)
@@ -1030,7 +1032,7 @@ advice."
            (diff-hl-fringe-bmp-function #'mjs/diff-hl-type-at-pos-fn)
            (diff-hl-global-modes '(not image-mode pdf-view-mode))
            (vc-git-diff-switches '("--histogram"))
-           (diff-hl-disable-on-remote nil) ;; Turn to t to complete remove gutter on remote hosts
+           (diff-hl-disable-on-remote t) ;; Turn to t to complete remove gutter on remote hosts
            (diff-hl-flydiff-delay 0.5)
            (diff-hl-update-async nil)
            (diff-hl-show-staged-changes nil))
@@ -1118,7 +1120,7 @@ reversion. This resizes the popup to match its contents."
   ;; HACK: This advice won't work in *all* cases since it's a C function and any call
   ;; from C doesn't trigger advice, but the thread issues are typically elisp calls.
   (defun mjs/diff-hl-kill-diff-hl-thread-a (&optional buf)
-    (when-let ((buf (ignore-errors (window-normalize-buffer))))
+    (when-let* ((buf (ignore-errors (window-normalize-buffer buf))))
       (with-current-buffer buf
         (mjs/diff-hl-kill-thread t))))
   (advice-add 'kill-buffer :before #'mjs/diff-hl-kill-diff-hl-thread-a)
@@ -1390,7 +1392,7 @@ are rendered at the correct size and not huge."
                          (org-agenda-prefix-format " %i %-12:c [%(mjs/agenda-time-format 'deadline)] ")
                          (org-deadline-warning-days 7)
                          (org-super-agenda-groups
-                          '((:discard (:tags ("@work")))
+                          '((:discard (:tag ("@work")))
                             (:name "Today"
                                    :scheduled today
                                    :deadline today
@@ -3019,55 +3021,6 @@ Override buffer-locally via dir-locals to customize per-project.")
              "u" '("Unfold" . company-coq-unfold))
   :config (add-to-list 'company-coq-disabled-features 'company))
 
-(use-package fstar-mode
-  :mode ("\\.fst\\'" . fstar-mode)
-  :commands fstar-mode
-  :general (mjs-local-leader-def :keymaps 'fstar-mode-map
-             "n" '("Assert Next Command" . fstar-subp-advance-next)
-             "m" '("Undo Last Command" . fstar-subp-retract-last)
-             "." '("Assert to Line" . fstar-subp-advance-or-retract-to-point)
-             "l" '("Assert to Line Lax" . fstar-subp-advance-or-retract-to-point-lax)
-             "x" '("Kill Background Z3" . fstar-subp-kill-one-or-many)
-             "b" '("Eval Buffer Lax" . fstar-subp-advance-to-point-max-lax)
-             "r" '("Reload Buffer" . fstar-subp-reload-to-point)
-             "k" '("Kill Z3" . fstar-subp-kill-z3)
-
-             "<" '("Jump Definition" . fstar-jump-to-definition)
-             ">" '("Jump Related Error" . fstar-jump-to-related-error)
-             "j" '(nil :which-key "Jump")
-             "j j" '("Definition" . fstar-jump-to-definition)
-             "j f" '("Definition (Frame)" . fstar-jump-to-definition-other-frame)
-             "j w" '("Definition (Window)" . fstar-jump-to-definition-other-window)
-             "j e" '("Related Error" . fstar-jump-to-related-error)
-             "j F" '("Related Error (Frame)" . fstar-jump-to-related-error-other-frame)
-             "j W" '("Related Error (Window)" . fstar-jump-to-related-error-other-window)
-             "j d" '("Dependency" . fstar-visit-dependency)
-             "j a" '("Interface" . fstar-visit-interface-or-implementation)
-             "j u" '("Unprocessed" . fstar-subp-goto-beginning-of-unprocessed)
-
-             "h" '(nil :which-key "Help")
-             "h y" '("Yank Help" . fstar-copy-help-at-point)
-             "h w" '("Wiki" . fstar-browse-wiki)
-             "h W" '("Wiki (Browser)" . fstar-browse-wiki-in-browser)
-             "h o" '("List Options" . fstar-list-options)
-             "h p" '("Print Type" . fstar-quick-peek)
-             "h ." '("Display Error" . display-local-help)
-
-             "c" '("Insert Match" . fstar-insert-match-dwim)
-             "e" '("Eval" . fstar-eval)
-             "E" '("Eval Custom" . fstar-eval-custom)
-             "s" '("Search" . fstar-search)
-             "d" '("Docs" . fstar-doc)
-             "p" '("Print Term" . fstar-print)
-             "q" '("Quit" . fstar-subp-kill)
-             "o" '("Outline" . fstar-outline))
-  (:states 'insert :keymap 'fstar-mode-map
-           "M-n" #'fstar-subp-advance-next
-           "M-m" #'fstar-subp-retract-one
-           "M-." #'fstar-subp-advance-or-retract-to-point)
-  :custom-face (fstar-subp-overlay-processed-face ((t (:background
-                                                       ,(plist-get base16-stylix-theme-colors :base02))))))
-
 (use-package lean4-mode
   :ensure nil
   :mode ("\\.lean\\'" . lean4-mode))
@@ -3076,8 +3029,8 @@ Override buffer-locally via dir-locals to customize per-project.")
   :mode ("\\.proto\\'" . protobuf-mode))
 
 (use-package nix-ts-mode
+  :mode ("\\.nix\\'" . nix-ts-mode)
   :commands nix-ts-mode
-  :hook (nix-ts-mode . eglot-ensure)
   :config
   (with-eval-after-load 'eglot
     (dolist (mode '((nix-ts-mode . ("nixd"))))
@@ -3100,15 +3053,9 @@ Override buffer-locally via dir-locals to customize per-project.")
 (use-package eglot
   :ensure nil
   :commands (eglot eglot-ensure)
-  :hook (go-ts-mode . eglot-ensure)
-  :config
-  ;; HACK: direct-async passes `-t -t', and TTY newline translation
-  ;; corrupts JSON-RPC Content-Length framing. Force it off for eglot.
-  (defun mjs/eglot-disable-direct-async-a (fn &rest args)
-    "Disable `tramp-direct-async-process' while eglot connects."
-    (cl-letf (((symbol-function 'tramp-direct-async-process-p) #'ignore))
-      (apply fn args)))
-  (advice-add 'eglot--connect :around #'mjs/eglot-disable-direct-async-a))
+  ;; NOTE: Remote servers must get a plain pipe, not a pty, or the tty
+  ;; mangles JSON-RPC. See `mjs/tramp-direct-async-pipe-a'.
+  :hook (go-ts-mode . eglot-ensure))
 
 (use-package consult-eglot
   :commands consult-eglot-symbols)
@@ -3208,55 +3155,83 @@ Won't forward the buffer to chained formatters if successful."
            ;; Use out-of-band scp above 1mb instead of inline base64
            (tramp-copy-size-limit (* 1024 1024))
            (tramp-use-scp-direct-remote-copying t)
-           ;; NOTE: Emacs 31 already defaults to "scp", which supports
-           ;; direct-async. Do NOT force "ssh" the way Doom does -- it
-           ;; desyncs the :protocol "scp" connection-local profile below.
-           (diff-hl-disable-on-remote t))
+           (tramp-verbose 6))
   :config
   ;; PERF: Run remote processes via `make-process' + ssh directly rather
   ;; than through TRAMP's shared shell session.
   ;; See https://coredumped.dev/2025/06/18/making-tramp-go-brrrr
+  ;; NOTE: Direct-async hands its command to the remote *login* shell,
+  ;; so that shell must be POSIX (bash, not fish).
   (connection-local-set-profile-variables
    'mjs/remote-direct-async-process
    '((tramp-direct-async-process . t)))
-  (connection-local-set-profiles
-   '(:application tramp :protocol "scp")
-   'mjs/remote-direct-async-process))
-(use-package tramp
-  :ensure nil
-  :defer t
-  :custom ((remote-file-name-inhibit-cache 60)
-           (remote-file-name-inhibit-locks t)
-           (remote-file-name-inhibit-auto-save-visited t)
-           ;; Use out-of-band scp above 1mb instead of inline base64
-           (tramp-copy-size-limit (* 1024 1024))
-           (tramp-use-scp-direct-remote-copying t))
-  :config
-  ;; PERF: Run remote processes via `make-process' + ssh directly rather
-  ;; than through TRAMP's shared shell session.
-  ;; See https://coredumped.dev/2025/06/18/making-tramp-go-brrrr
-  (connection-local-set-profile-variables
-   'mjs/remote-direct-async-process
-   '((tramp-direct-async-process . t)))
-  (connection-local-set-profiles
-   '(:application tramp :protocol "scp")
-   'mjs/remote-direct-async-process))
+  ;; Profiles are keyed on the method actually used in the file name, so
+  ;; cover both the Emacs 31 default ("scp") and explicit /ssh: paths.
+  (dolist (protocol '("scp" "ssh"))
+    (connection-local-set-profiles
+     `(:application tramp :protocol ,protocol)
+     'mjs/remote-direct-async-process))
+  ;; HACK: The ssh/scp methods always request a remote pty for
+  ;; direct-async processes (`tramp-direct-async' is ("-t" "-t")), even
+  ;; for `:connection-type' pipe. That breaks two ways:
+  ;;  - The tty line discipline mangles binary/JSON-RPC streams, so
+  ;;    eglot servers fail to parse `initialize' and exit.
+  ;;  - The ssh ControlMaster (TRAMP's main connection) can't tcgetattr
+  ;;    the client's pipe and prints "mux_master_process_new_session:
+  ;;    tcgetattr: Inappropriate ioctl for device" into the shell TRAMP
+  ;;    is parsing, corrupting whatever command is in flight.
+  ;; Request "-T" (no pty) for pipe processes; pty processes keep "-t -t".
+  (defun mjs/tramp-no-tty-methods ()
+    "Return `tramp-methods' with direct-async pty requests replaced by \"-T\"."
+    (mapcar (lambda (method)
+              (if (assq 'tramp-direct-async (cdr method))
+                  (cons (car method)
+                        (mapcar (lambda (param)
+                                  (if (eq (car param) 'tramp-direct-async)
+                                      '(tramp-direct-async ("-T"))
+                                    param))
+                                (cdr method)))
+                method))
+            tramp-methods))
+  (defun mjs/tramp-direct-async-pipe-a (fn &rest args)
+    "Don't allocate a remote pty for direct-async pipe processes."
+    (let ((type (or (plist-get args :connection-type) process-connection-type)))
+      (when (consp type) (setq type (car type))) ; (STDIN . STDOUT)
+      (if (memq type '(nil pipe))
+          (let ((tramp-methods (mjs/tramp-no-tty-methods)))
+            (apply fn args))
+        (apply fn args))))
+  (advice-add 'tramp-handle-make-process :around #'mjs/tramp-direct-async-pipe-a)
+  ;; NixOS keeps binaries in profile dirs that the default
+  ;; `tramp-remote-path' omits; take PATH from the remote login shell.
+  (add-to-list 'tramp-remote-path 'tramp-own-remote-path))
 
 (use-package polymode
+  :init
+  (defun mjs/eglot-ensure-maybe ()
+    (unless (buffer-base-buffer) (eglot-ensure)))
+  :hook (nix-ts-mode . mjs/eglot-ensure-maybe)
   :config
   (define-hostmode poly-nix-hostmode
-    :mode 'nix-ts-mode)
+                   :mode 'nix-ts-mode)
   (define-auto-innermode poly-nix-dynamic-innermode
-    :head-matcher "/[*] +[[:alpha:]]+ +[*]/ +''$"
-    :tail-matcher "^[ \t]+''"
-    :mode-matcher (cons "/[*] +\\([[:alpha:]]+\\) +[*]/" 1)
-    :head-mode 'host
-    :tail-mode 'host)
+                         :head-matcher "/[*] +[[:alpha:]]+ +[*]/ +''$"
+                         :tail-matcher "^[ \t]+''"
+                         :mode-matcher (cons "/[*] +\\([[:alpha:]]+\\) +[*]/" 1)
+                         :head-mode 'host
+                         :tail-mode 'host)
   (define-polymode poly-nix-mode
-    :hostmode 'poly-nix-hostmode
-    :innermodes '(poly-nix-dynamic-innermode))
+                   :hostmode 'poly-nix-hostmode
+                   :innermodes '(poly-nix-dynamic-innermode))
+  (defun mjs/nix-mode-dispatch ()
+    "Use `poly-nix-mode' locally, plain `nix-ts-mode' over TRAMP."
+    (if (file-remote-p default-directory)
+        (nix-ts-mode)
+      (poly-nix-mode)))
 
-  (add-to-list 'auto-mode-alist '("\\.nix" . poly-nix-mode)))
+  (add-to-list 'auto-mode-alist '("\\.nix\\'" . mjs/nix-mode-dispatch)))
+
+(setq debug-on-error t)
 
 ;; Restore garbage collection and file name handler after init
 (add-hook 'emacs-startup-hook

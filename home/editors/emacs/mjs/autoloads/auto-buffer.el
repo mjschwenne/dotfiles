@@ -39,8 +39,8 @@
 (defun mjs/yank-buffer-path (&optional root)
   "Copy the current buffer's path to the kill ring."
   (interactive)
-  (if-let* (filename (or (buffer-file-name (buffer-base-buffer))
-                         (bound-and-true-p list-buffers-directory)))
+  (if-let* ((filename (or (buffer-file-name (buffer-base-buffer))
+                          (bound-and-true-p list-buffers-directory))))
       (let ((path (abbreviate-file-name
                    (if root
                        (file-relative-name filename root)
@@ -48,8 +48,8 @@
         (kill-new path)
         (if (string= path (car kill-ring))
             (message "Copied path: %s" path)
-          (user-error "Could not copy filename in current buffer.")))
-    (error "Couldn't find filename in current buffer.")))
+          (user-error "Could not copy filename in current buffer")))
+    (error "Couldn't find filename in current buffer")))
 
 ;;;###autoload
 (defun mjs/copy-this-file (new-path &optional force-p)

@@ -68,7 +68,7 @@
     };
 
     foundry = {
-      url = "github:reckenrode/nix-foundryvtt";
+      url = "github:nix-foundryvtt/nix-foundryvtt";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
