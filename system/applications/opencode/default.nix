@@ -21,13 +21,19 @@
 #     by systemd before the sandbox is set up; /run/secrets.d is hidden.
 #   - Network: an iptables owner-match chain rejects everything the instance
 #     user sends to this host, the LAN, the tailnet or other private ranges,
-#     except MagicDNS and its own port. The public internet stays reachable.
+#     and all IPv6, except MagicDNS. Its own server port is blocked too, since
+#     the agent can read the server password. The public internet stays
+#     reachable over IPv4. Nix build users get the same rules, since the agent
+#     can run network-enabled (fixed-output) builds through nix-daemon.
+#   - Admin shell: `opencode-<name>-shell` runs in the same sandbox, because
+#     the agent can plant code (git hooks, Claude Code hooks) that it runs.
 #   - Config: the instance's global OpenCode config and AGENTS.md are in the
 #     Nix store (XDG_CONFIG_HOME), so the agent can't rewrite its own rules.
 #     Hard limits go in `policies`, which outrank the project's own config.
-#   - Git: the agent pushes to a fork owned by a bot account that only has
-#     read access upstream, so GitHub itself stops it from touching any
-#     upstream branch. Changes land as PRs from the fork.
+#   - Git: changes land as PRs opened by a bot account, and GitHub enforces
+#     what the bot may push. Either the bot has read access upstream and
+#     pushes to its own fork (`fork`), or (`fork = null`) it has write access
+#     and repository rulesets limit it to `agent/*` branches.
 #
 # Model access goes through OpenCode's Claude Agent provider, which runs the
 # `claude` binary with the instance's own Claude Code login in $HOME/.claude.
@@ -57,14 +63,19 @@ let
         upstream = lib.mkOption {
           type = lib.types.str;
           example = "splat-group/fail-chor";
-          description = "GitHub owner/repo the agent fetches from and opens PRs against (read-only for the bot).";
+          description = "GitHub owner/repo the agent fetches from and opens PRs against.";
         };
 
         fork = lib.mkOption {
-          type = lib.types.str;
+          type = lib.types.nullOr lib.types.str;
           default = "${cfg.bot.name}/${lib.last (lib.splitString "/" config.upstream)}";
           defaultText = lib.literalExpression ''"''${bot.name}/<repo>"'';
-          description = "GitHub owner/repo of the bot's fork, which the agent pushes to.";
+          description = ''
+            GitHub owner/repo of the bot's fork, which the agent pushes to; the bot
+            only needs read access upstream. Set to null to push `agent/*` branches
+            straight to the upstream instead. That needs write access for the bot and
+            upstream rulesets that stop it from touching any other ref (SETUP.org).
+          '';
         };
 
         baseBranch = lib.mkOption {
@@ -138,6 +149,10 @@ let
       stateDir = "${baseDir}/${name}";
       repoDir = "${stateDir}/repo";
       protectedPaths = inst.protectedPaths ++ inst.extraProtectedPaths;
+      useFork = inst.fork != null;
+      # Remote the agent pushes to, and the --head of its PRs.
+      pushRemote = if useFork then "fork" else "origin";
+      prHead = if useFork then "${cfg.bot.name}:agent/<short-topic>" else "agent/<short-topic>";
       secretPath = config.sops.secrets."opencode/${name}/env".path;
 
       # Tools available even if the project's dev shell doesn't provide them.
@@ -257,12 +272,28 @@ let
                 (
                   protectedEdits
                   ++ [
-                    # The bot token is for pushing to the fork and opening PRs only.
+                    # The bot token is for pushing agent branches and opening PRs
+                    # only. These are guard rails against mistakes; GitHub's
+                    # permissions and rulesets are what actually stop the bot.
                     "shell:gh pr merge *"
+                    "shell:gh pr review *"
+                    "shell:gh release *"
+                    "shell:gh workflow *"
                     "shell:gh repo delete *"
                     "shell:gh api *"
                     "shell:gh auth *"
-                    "shell:git push origin *"
+                  ]
+                  ++ (
+                    if useFork then
+                      [ "shell:git push origin *" ]
+                    else
+                      [
+                        "shell:git push * ${inst.baseBranch}"
+                        "shell:git push *:${inst.baseBranch}"
+                        "shell:git push *--tags*"
+                      ]
+                  )
+                  ++ [
                     # Claude Code's login. Doesn't stop a determined shell command.
                     "read:${stateDir}/.claude/*"
                     "read:${stateDir}/.claude.json"
@@ -292,45 +323,140 @@ let
 
         # Git workflow
 
-        - `origin` is github.com/${inst.upstream}. You can fetch from it but cannot push.
-        - `fork` is github.com/${inst.fork}. Push all work there.
+        ${
+          if useFork then
+            ''
+              - `origin` is github.com/${inst.upstream}. You can fetch from it but cannot push.
+              - `fork` is github.com/${inst.fork}. Push all work there.''
+          else
+            ''
+              - `origin` is github.com/${inst.upstream}. You can push only branches named
+                `agent/*` to it; GitHub rejects anything else, including tags and changes to
+                the protected paths above.''
+        }
         - Start every task from fresh upstream code:
           `git fetch origin && git switch -c agent/<short-topic> origin/${inst.baseBranch}`.
         - Never commit to or push `${inst.baseBranch}`. Never force-push a branch with an open
           PR unless the user asks.
-        - Publish with `git push -u fork agent/<short-topic>`, then open a PR:
-          `gh pr create --repo ${inst.upstream} --base ${inst.baseBranch} --head ${cfg.bot.name}:agent/<short-topic> --title "..." --body "..."`.
+        - Publish with `git push -u ${pushRemote} agent/<short-topic>`, then open a PR:
+          `gh pr create --repo ${inst.upstream} --base ${inst.baseBranch} --head ${prHead} --title "..." --body "..."`.
           Say in the body that an agent prepared it, summarize the change and list what you
           ran to test it. Reply to the user with the PR URL.${lib.optionalString inst.askBeforePR "\n  Opening the PR asks the user for approval first; that is expected."}
       '';
 
-      # Admin shell as the instance user, with the same PATH, git config and
-      # secrets as the server but without the sandbox (the egress firewall
-      # still applies, since it matches on the user). Used for the one-time
-      # clone and `claude auth login`, and for debugging.
+      # Identity, secrets and sandbox, shared by the server and the admin shell.
+      sandboxConfig = {
+        User = user;
+        Group = "opencode";
+        # Read by systemd as root before the sandbox exists:
+        # OPENCODE_PASSWORD (server login) and GH_TOKEN (bot account).
+        EnvironmentFile = secretPath;
+        UMask = "0077";
+
+        # Filesystem: read-only system, allowlisted writable state.
+        ProtectSystem = "strict";
+        ProtectHome = "tmpfs";
+        TemporaryFileSystem = [
+          "/var/lib:ro"
+          "/var/log:ro"
+          "/var/cache:ro"
+        ];
+        BindPaths = [ stateDir ];
+        ReadWritePaths = [ stateDir ];
+        InaccessiblePaths = [
+          "-/run/secrets.d"
+          "-/run/postgresql"
+          "-/run/docker.sock"
+          "-/run/podman"
+          # Tailscale's local API answers any local user (peers, addresses).
+          "-/run/tailscale"
+          # System bus: nothing here needs it, and it exposes system services.
+          "-/run/dbus"
+          "-/var/spool"
+          "-/var/db"
+          "-/var/backup"
+          "-/var/mail"
+          "-/srv"
+          "-/mnt"
+          "-/media"
+          "-/opt"
+        ];
+        PrivateTmp = true;
+        PrivateDevices = true;
+        PrivateIPC = true;
+
+        # Processes and kernel.
+        ProtectProc = "invisible";
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectKernelLogs = true;
+        ProtectControlGroups = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        NoNewPrivileges = true;
+        CapabilityBoundingSet = "";
+        AmbientCapabilities = "";
+        RestrictSUIDSGID = true;
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        LockPersonality = true;
+        RemoveIPC = true;
+        MemoryDenyWriteExecute = false; # Bun and dev tooling JIT
+        RestrictAddressFamilies = [
+          "AF_UNIX"
+          "AF_INET"
+          "AF_INET6"
+          "AF_NETLINK"
+        ];
+        SystemCallArchitectures = "native";
+        SystemCallFilter = [ "@system-service" ];
+        SystemCallErrorNumber = "EPERM"; # fail calls, don't kill the process
+
+        # Resources. Nix builds run in nix-daemon and aren't counted here.
+        MemoryHigh = "75%";
+        MemoryMax = inst.memoryMax;
+        CPUQuota = inst.cpuQuota;
+        TasksMax = 4096;
+        CPUWeight = 50;
+        IOWeight = 50;
+      };
+
+      # sandboxConfig as systemd-run arguments. List settings are given once
+      # per item (systemd appends them); an empty string resets the setting.
+      sandboxArgs = lib.concatLists (
+        lib.mapAttrsToList (
+          k: v:
+          let
+            str = x: if lib.isBool x then lib.boolToString x else toString x;
+          in
+          map (x: "--property=${k}=${str x}") (lib.toList v)
+        ) sandboxConfig
+      );
+
+      # Admin shell as the instance user, in the same sandbox as the server,
+      # with the same environment and secrets (but not the dev shell). Used
+      # for the one-time clone and `claude auth login`, and for debugging.
+      # It's sandboxed because the agent can write to everything it runs:
+      # git hooks and config in the checkout, Claude Code's settings, etc.
       #   opencode-<name>-shell              interactive bash
       #   opencode-<name>-shell <cmd> ...    run one command
       rootShell = pkgs.writeShellScript "opencode-${name}-shell-root" ''
         set -euo pipefail
-        set -a
-        . ${secretPath}
-        set +a
-        cd ${stateDir}
-        envs=(
-          ${lib.concatStringsSep "\n  " (
-            lib.mapAttrsToList (k: v: "${k}=${lib.escapeShellArg v}") environment
-          )}
-          PATH=${lib.makeBinPath basePackages}
-          TERM="''${TERM:-xterm-256color}"
-          OPENCODE_PASSWORD="$OPENCODE_PASSWORD"
-          GH_TOKEN="$GH_TOKEN"
-        )
-        if [ $# -gt 0 ]; then
-          exec ${pkgs.util-linux}/bin/runuser -u ${user} -- ${pkgs.coreutils}/bin/env -i "''${envs[@]}" "$@"
-        else
-          exec ${pkgs.util-linux}/bin/runuser -u ${user} -- ${pkgs.coreutils}/bin/env -i "''${envs[@]}" \
-            ${pkgs.bashInteractive}/bin/bash --norc -i
-        fi
+        if [ -t 0 ] && [ -t 1 ]; then io=--pty; else io=--pipe; fi
+        [ $# -gt 0 ] || set -- ${pkgs.bashInteractive}/bin/bash --norc -i
+        exec ${config.systemd.package}/bin/systemd-run "$io" --wait --collect --quiet \
+          --description=${lib.escapeShellArg "OpenCode ${name} admin shell"} \
+          ${lib.escapeShellArgs sandboxArgs} \
+          --property=WorkingDirectory=${stateDir} \
+          ${
+            lib.escapeShellArgs (
+              lib.mapAttrsToList (k: v: "--setenv=${k}=${v}") (
+                environment // { PATH = lib.makeBinPath basePackages; }
+              )
+            )
+          } \
+          --setenv=TERM="''${TERM:-xterm-256color}" \
+          -- "$@"
       '';
       shellCmd = pkgs.writeShellScriptBin "opencode-${name}-shell" ''
         exec /run/wrappers/bin/sudo ${rootShell} "$@"
@@ -369,13 +495,8 @@ let
         path = basePackages;
         inherit environment;
 
-        serviceConfig = {
-          User = user;
-          Group = "opencode";
+        serviceConfig = sandboxConfig // {
           WorkingDirectory = repoDir;
-          # Read by systemd as root before the sandbox exists:
-          # OPENCODE_PASSWORD (server login) and GH_TOKEN (bot account).
-          EnvironmentFile = secretPath;
           ExecStart = lib.escapeShellArgs [
             "${pkgs.nix}/bin/nix"
             "develop"
@@ -390,70 +511,6 @@ let
           ];
           Restart = "on-failure";
           RestartSec = "10s";
-          UMask = "0077";
-
-          # Filesystem: read-only system, allowlisted writable state.
-          ProtectSystem = "strict";
-          ProtectHome = "tmpfs";
-          TemporaryFileSystem = [
-            "/var/lib:ro"
-            "/var/log:ro"
-            "/var/cache:ro"
-          ];
-          BindPaths = [ stateDir ];
-          ReadWritePaths = [ stateDir ];
-          InaccessiblePaths = [
-            "-/run/secrets.d"
-            "-/run/postgresql"
-            "-/run/docker.sock"
-            "-/run/podman"
-            "-/var/spool"
-            "-/var/db"
-            "-/var/backup"
-            "-/var/mail"
-            "-/srv"
-            "-/mnt"
-            "-/media"
-            "-/opt"
-          ];
-          PrivateTmp = true;
-          PrivateDevices = true;
-          PrivateIPC = true;
-
-          # Processes and kernel.
-          ProtectProc = "invisible";
-          ProtectKernelTunables = true;
-          ProtectKernelModules = true;
-          ProtectKernelLogs = true;
-          ProtectControlGroups = true;
-          ProtectClock = true;
-          ProtectHostname = true;
-          NoNewPrivileges = true;
-          CapabilityBoundingSet = "";
-          AmbientCapabilities = "";
-          RestrictSUIDSGID = true;
-          RestrictNamespaces = true;
-          RestrictRealtime = true;
-          LockPersonality = true;
-          RemoveIPC = true;
-          MemoryDenyWriteExecute = false; # Bun and dev tooling JIT
-          RestrictAddressFamilies = [
-            "AF_UNIX"
-            "AF_INET"
-            "AF_INET6"
-            "AF_NETLINK"
-          ];
-          SystemCallArchitectures = "native";
-          SystemCallFilter = [ "@system-service" ];
-          SystemCallErrorNumber = "EPERM"; # fail calls, don't kill the process
-
-          # Resources. Nix builds run in nix-daemon and aren't counted here.
-          MemoryHigh = "75%";
-          MemoryMax = inst.memoryMax;
-          CPUQuota = inst.cpuQuota;
-          TasksMax = 4096;
-          CPUWeight = 50;
-          IOWeight = 50;
         };
       };
 
@@ -462,8 +519,9 @@ let
       ];
 
       # Rules for this instance's user, appended to the opencode-egress chain.
+      # Not even its own port: the agent can read the server password (from
+      # its environment or /proc), and with it could answer its own prompts.
       firewallRules = ''
-        ip46tables -A opencode-egress -o lo -p tcp --dport ${toString inst.port} -m owner --uid-owner ${user} -j RETURN
         ip46tables -A opencode-egress -m owner --uid-owner ${user} -j opencode-agent
       '';
     };
@@ -544,6 +602,13 @@ in
           lib.length ports == lib.length (lib.unique ports);
         message = "services.opencode-agents: every instance needs its own port.";
       }
+      {
+        # The egress rules match Nix builds by the nixbld group.
+        assertion =
+          !(config.nix.settings.auto-allocate-uids or false)
+          && (config.nix.settings.build-users-group or "nixbld") == "nixbld";
+        message = "services.opencode-agents: Nix builds must run as nixbld users for the egress rules.";
+      }
     ];
 
     users.groups.opencode = { };
@@ -581,7 +646,14 @@ in
 
     # Egress policy for the instance users. Everything they send goes through
     # opencode-agent unless it is a reply on an existing connection (Caddy's
-    # proxied requests) or to the instance's own port on loopback.
+    # proxied requests).
+    #
+    # Nix builds get the same policy, for every user's builds on this host.
+    # The agent can ask nix-daemon for a fixed-output derivation, whose
+    # builder runs as a nixbld user with the host's network and whose output
+    # the agent reads in the build log. Without this, any agent could reach
+    # this host's services, the LAN and the tailnet that way. Ordinary builds
+    # have no network and are unaffected; substitution runs as root.
     networking.firewall.extraCommands = ''
       ip46tables -N opencode-egress 2>/dev/null || ip46tables -F opencode-egress
       ip46tables -N opencode-agent 2>/dev/null || ip46tables -F opencode-agent
@@ -601,12 +673,14 @@ in
                  172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4; do
         iptables -A opencode-agent -d "$net" -j opencode-reject
       done
-      for net in ::1/128 ::ffff:0:0/96 fc00::/7 fe80::/10 ff00::/8; do
-        ip6tables -A opencode-agent -d "$net" -j opencode-reject
-      done
+      # No IPv6 beyond DNS: LAN devices with global IPv6 addresses can't be
+      # told apart from the internet by address. GitHub is IPv4-only, and the
+      # immediate reject makes dual-stack clients fall back to IPv4 at once.
+      ip6tables -A opencode-agent -j opencode-reject
 
       ip46tables -A opencode-egress -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
       ${lib.concatMapStrings (i: i.firewallRules) (lib.attrValues instances)}
+      ip46tables -A opencode-egress -m owner --gid-owner nixbld -j opencode-agent
 
       ip46tables -C OUTPUT -j opencode-egress 2>/dev/null || ip46tables -I OUTPUT -j opencode-egress
     '';

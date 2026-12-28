@@ -12,13 +12,12 @@ let
   packages = with pkgs; [
     # Web browsers
     firefox
-    brave
+    brave-origin
     zotero
 
     # Instant Communications
     slack
     zoom-us
-    kbfs
     signal-desktop
 
     # Network Utilities
@@ -31,7 +30,6 @@ let
     # Email
     thunderbird
     protonmail-bridge
-    protonmail-desktop
 
     # Document-based Applications
     xournalpp
@@ -73,8 +71,6 @@ let
     inotify-tools
     ledger
     python313Packages.gpustat
-    distrobox
-    graphviz
     viu
     claude-code
     opencode
@@ -90,11 +86,7 @@ let
     wayland-logout
 
   ];
-  masterPkgs = with pkgs-master; [
-    proton-vpn
-    proton-vpn-cli
-    python314Packages.proton-vpn-daemon
-  ];
+  masterPkgs = with pkgs-master; [ ];
   stablePkgs = with pkgs-stable; [ ];
 in
 {

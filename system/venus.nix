@@ -43,6 +43,7 @@
   services.tailscale.authKeyFile = config.sops.secrets."venus/tailscale".path;
 
   hardware.keyboard.zsa.enable = true;
+  hardware.flipperzero.enable = true;
 
   # android stuff for supernote
   environment.systemPackages = [ pkgs.android-tools ];

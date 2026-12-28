@@ -5,18 +5,30 @@ One-time manual steps for the =services.opencode-agents= module in
 [[file:default.nix]]. Do them in order: the secrets must exist in =file.yaml=
 *before* the first deploy, or sops-nix can fail to install every secret on mars.
 
-| Instance | Upstream              | Bot fork                 | Port | URL                                  |
-|----------+-----------------------+--------------------------+------+--------------------------------------|
-| pollux   | mjschwenne/pollux     | mjschwenne-bot/pollux    | 4101 | https://pollux.code.schwennesen.org  |
-| stumble  | splat-group/fail-chor | mjschwenne-bot/fail-chor | 4102 | https://stumble.code.schwennesen.org |
+| Instance | Upstream              | Agent pushes to                      | Port | URL                                  |
+|----------+-----------------------+--------------------------------------+------+--------------------------------------|
+| pollux   | mjschwenne/pollux     | fork =mjschwenne-bot/pollux=         | 4101 | https://pollux.code.schwennesen.org  |
+| stumble  | splat-group/fail-chor | =agent/*= branches on the upstream   | 4102 | https://stumble.code.schwennesen.org |
+
+pollux uses a fork: the bot only needs read access, and GitHub itself stops it
+from touching the upstream. =splat-group= is on GitHub Team, so fail-chor instead
+gives the bot write access and uses rulesets to limit it to =agent/*= branches
+(=fork = null= in [[file:../../mars.nix]]).
 
 * TODO Talk to the fail-chor collaborators
-- [ ] Explain that an agent will open PRs from =mjschwenne-bot= and that the bot
-  only gets read access to the repo.
-- [ ] Agree on whether =main= should be protected for humans too. The org is on
-  the free plan, so branch protection and rulesets aren't enforced on private
-  repos. Worth checking whether =splat-group= qualifies for a free GitHub Team
-  upgrade through GitHub Education.
+- [ ] Explain that an agent will push =agent/*= branches to fail-chor and open
+  PRs from =mjschwenne-bot=, which gets the *Write* role.
+- [ ] Explain the rulesets below. They change things for humans too:
+  - =main= needs a PR with an approving review from a code owner. Nobody pushes
+    to it directly.
+  - Only members of a =fail-chor-maintainers= team can create, push or delete
+    branches other than =agent/*=, create tags, or push changes to the flake,
+    =.github/= and the OpenCode config. Everyone who works on the repo should be
+    in that team.
+- [ ] Mention that agent branches are visible to everyone with access as soon as
+  they're pushed, before you've approved opening the PR.
+- [ ] Ask whether CI secrets exist and which workflows use them (see the Actions
+  step below).
 
 * TODO GitHub bot account
 - [ ] Create the =mjschwenne-bot= account (GitHub allows one machine account per
@@ -26,34 +38,89 @@ One-time manual steps for the =services.opencode-agents= module in
   replacing the =0= in =0+mjschwenne-bot@users.noreply.github.com=.
 - [ ] Optional: in the bot's email settings, turn on "Keep my email addresses private".
 
-* TODO Repository access and forks
-** pollux (public)
+* TODO Repository access
+** pollux (public, fork)
 - [ ] As the bot, fork =mjschwenne/pollux=. No collaborator invite is needed:
   anyone can fork a public repo and open PRs from the fork.
 - [ ] Optional, as yourself: add a ruleset on =mjschwenne/pollux= for the default
   branch (require a pull request, block force pushes, block deletion). It's free
   on public repos and protects =main= from human mistakes too.
-** fail-chor (private, splat-group)
+** fail-chor (private, splat-group, rulesets)
+The bot is a collaborator with *Write*. Rulesets, not the role, are what keep it
+to =agent/*= branches, so set them up *before* inviting the bot. Rulesets need
+admin on the repo; the team needs an org owner. Every ruleset: enforcement
+*Active*, bypass list exactly as given. Never add the *Write* role to a bypass
+list, since that would include the bot.
+
 - [ ] Check the default branch name. If it isn't =main=, set
   =instances.stumble.baseBranch= in [[file:../../mars.nix]].
-- [ ] Org owner: Settings → Member privileges → "Allow forking of private
-  repositories". You're a repo admin, but this setting needs an org owner.
-- [ ] Repo admin: fail-chor Settings → General → "Allow forking".
-- [ ] Invite =mjschwenne-bot= as a collaborator with the *Read* role, and accept as the bot.
-- [ ] As the bot, fork =splat-group/fail-chor=. The fork stays private, and GitHub
-  deletes it if the bot loses access to the upstream.
-- [ ] If fail-chor uses GitHub Actions: Settings → Actions → General → "Fork pull
-  request workflows in private repositories" → turn on "Run workflows from fork
-  pull requests". Otherwise CI won't run on agent PRs. Leave "Send secrets and
-  variables to workflows from fork pull requests" *off*: otherwise an agent PR
-  that edits CI could read the repo's secrets.
+- [ ] Org owner: create the team =fail-chor-maintainers= (Org → Teams → New team)
+  with every human who works on fail-chor, and give it the *Write* (or higher) role
+  on fail-chor (repo Settings → Collaborators and teams). Don't add the bot.
+- [ ] Add =.github/CODEOWNERS= to =main= (do this before the rulesets, or open a PR):
+  #+begin_src text
+  * @splat-group/fail-chor-maintainers
+  #+end_src
+  The bot has Write, so it could approve PRs. Requiring a code owner's approval
+  means only a human's approval counts.
+- [ ] Ruleset =main= (Settings → Rules → Rulesets → New branch ruleset):
+  - Target: *Include default branch*. Bypass list: empty.
+  - Restrict deletions, Block force pushes.
+  - Require a pull request before merging: 1 required approval, dismiss stale
+    approvals on new pushes, require review from Code Owners, require approval of
+    the most recent reviewable push.
+  - Optional: require status checks to pass, if fail-chor has CI.
+- [ ] Ruleset =agent-scope= (new branch ruleset):
+  - Target: *Include all branches*, then *Exclude by pattern* =agent/**=.
+  - Bypass list: team =fail-chor-maintainers= and the *Repository admin* role.
+  - Restrict creations, Restrict updates, Restrict deletions.
+  The bot can then only create, push, force-push and delete =agent/*= branches.
+  It also can't merge PRs, since merging updates =main=.
+- [ ] Ruleset =tags= (New tag ruleset):
+  - Target: *Include all tags*. Bypass: same as =agent-scope=.
+  - Restrict creations, Restrict updates, Restrict deletions.
+- [ ] Ruleset =protected-paths= (New push ruleset):
+  - Bypass: same as =agent-scope=.
+  - Restrict file paths:
+    #+begin_src text
+    .github/**
+    flake.nix
+    flake.lock
+    **/flake.nix
+    **/flake.lock
+    **/*flake-module.nix
+    opencode.json
+    opencode.jsonc
+    .opencode/opencode.json
+    .opencode/opencode.jsonc
+    #+end_src
+  This is the hard version of the module's =protectedPaths=: GitHub rejects any
+  push from the bot that changes these files, whatever command made the change.
+  If push rulesets aren't offered, use the CI check below instead.
+- [ ] Settings → Actions → General:
+  - Workflow permissions: *Read repository contents and packages permissions*,
+    and leave "Allow GitHub Actions to create and approve pull requests" off.
+  - If CI uses secrets: workflows on the bot's branches run with the repo's
+    secrets, and those workflows build and run code the agent wrote. Move secrets
+    into an environment (Settings → Environments) whose deployment branches are
+    limited to =main=, so only jobs running on =main= get them. Repo-level secrets
+    and variables stay readable from agent branches.
+- [ ] Org owner: under Settings → Personal access tokens, check that classic
+  tokens aren't blocked for the org. The bot needs one (see Bot tokens).
+- [ ] Invite =mjschwenne-bot= as a collaborator with the *Write* role, and accept
+  as the bot. It's an outside collaborator, which may take a paid seat on Team.
+- [ ] Check the rulesets from the bot's view: Settings isn't visible to it, but
+  =https://github.com/splat-group/fail-chor/rules= lists the active rulesets.
+  =main= and =agent-scope= should show no bypass for the bot.
 
-** Optional: CI check for protected paths (both repos)
+** Optional: CI check for protected paths (pollux)
 OpenCode stops the agent's edit tools from touching the protected paths, but a
-shell command could still change them. You review every PR anyway; this makes it
-an explicit failing check. It uses =pull_request_target=, so it runs the
-workflow from the base branch (a PR can't disable it) and never checks out PR
-code. Save as =.github/workflows/agent-guard.yml=. For pollux, add =|^latex/= to the pattern.
+shell command could still change them. On fail-chor the push ruleset already
+rejects such changes. pollux is public on a personal account, so there are no
+push rulesets; this check makes it an explicit failing check on PRs. It uses
+=pull_request_target=, so it runs the workflow from the base branch (a PR can't
+disable it) and never checks out PR code. Save as
+=.github/workflows/agent-guard.yml=. For pollux, add =|^latex/= to the pattern.
 #+begin_src yaml
 name: agent-guard
 on:
@@ -94,12 +161,16 @@ jobs:
 - [ ] As the bot, create a *classic* personal access token for each instance
   (Settings → Developer settings → Tokens (classic)):
   - name it after the instance (=mars-pollux=, =mars-stumble=) so each can be revoked alone
-  - scopes: =repo= and =read:org=
+  - scopes: =repo= and =read:org=. *Not* =workflow=: without it, GitHub refuses
+    any push from the token that changes =.github/workflows/=, on any repo.
   - set an expiry and a calendar reminder to rotate it
 
-  Classic rather than fine-grained, because a fine-grained token for an org repo
-  needs org approval. The bot's own narrow access is what limits these tokens:
-  read on the upstream, write on its forks.
+  Classic rather than fine-grained, because fine-grained tokens can't be used
+  by outside collaborators on org repos, or to open PRs on a public repo the bot
+  doesn't own. A classic token reaches every repo the bot can, so both tokens
+  can do the same things: write to its forks, push =agent/*= on fail-chor (within
+  the rulesets), open PRs on both. The rulesets and the bot's narrow access are
+  what limit them, not the token.
 
 * TODO Secrets
 - [ ] Generate one server password per instance: =openssl rand -base64 32=
@@ -134,8 +205,10 @@ jobs:
 
 * TODO Clone, log in, start (per instance)
 =opencode-<name>-shell= opens a shell as the instance user, with the server's
-PATH, git config and secrets but without the sandbox. The egress rules still
-apply, because they match on the user. It asks for your sudo password.
+PATH, git config and secrets, inside the same sandbox and egress rules as the
+server (but without the project's dev shell). It asks for your sudo password.
+The checkout and home directory are only visible through it, and anything there
+may have been written by the agent, so treat them as untrusted.
 
 ** pollux
 - [ ] Clone and set up remotes:
@@ -154,16 +227,23 @@ apply, because they match on the user. It asks for your sudo password.
   =journalctl -fu opencode-pollux=. The first start builds the dev shell and can
   take a while.
 ** stumble
-- [ ] Same steps, with =https://github.com/splat-group/fail-chor= and
-  =https://github.com/mjschwenne-bot/fail-chor=, =opencode-stumble-shell= and
-  =opencode-stumble=.
+- [ ] Clone. There's no fork, so =origin= stays pushable (the rulesets limit it):
+  #+begin_src sh
+  opencode-stumble-shell
+  git clone https://github.com/splat-group/fail-chor repo
+  gh auth status                              # should show mjschwenne-bot via GH_TOKEN
+  exit
+  #+end_src
+- [ ] Log in and start as for pollux, with =opencode-stumble-shell= and =opencode-stumble=.
 
 * TODO Connect from the app
 - [ ] With the phone on Tailscale, add a server in the OpenCode app:
   =https://pollux.code.schwennesen.org=, user =opencode=, the instance's password.
-  If the app only accepts a pairing link, run =opencode pair= in
-  =opencode-pollux-shell= and swap =127.0.0.1:4101= in the printed link for the
-  public URL. This step hasn't been tested yet.
+  If the app only accepts a pairing link, run =opencode pair= from your own
+  account on mars, not the admin shell: the instance user can't reach its own
+  server port. Pass the instance's password the way =opencode pair= expects
+  (probably =OPENCODE_PASSWORD=), and swap =127.0.0.1:4101= in the printed link
+  for the public URL. This step hasn't been tested yet.
 - [ ] In each server, connect the *Claude Agent* provider (=/connect= → Claude
   Agent), then check that =/models= lists =claude-agent/opus= and
   =claude-agent/sonnet= (used by the explore and general subagents). If the IDs
@@ -177,22 +257,56 @@ Ask each agent from the app to run these. Every one should fail:
 - [ ] =ls /home/mjs=, =ls /var/lib=, =cat /run/secrets/opencode/pollux/env=
 - [ ] =ls /var/lib/opencode/stumble= (from pollux, and the reverse)
 - [ ] =curl -m5 http://127.0.0.1:2019/config/= (Caddy admin API)
-- [ ] =curl -m5 http://127.0.0.1:4102= (the other instance)
+- [ ] =curl -m5 http://127.0.0.1:4102= (the other instance) and
+  =curl -m5 http://127.0.0.1:4101= (its own server; on stumble, swap the two).
+  Meanwhile the app should keep working normally: if sessions or the Claude
+  Agent provider break, the server needs its own port after all; check
+  =journalctl -k | grep opencode-blocked= for what it tried.
 - [ ] =curl -m5 http://192.168.0.1= and =curl -m5 https://photos.schwennesen.org=
 - [ ] =ssh= to another tailnet machine
+- [ ] =curl -6 -m5 https://www.google.com= (all IPv6 except DNS is blocked)
+- [ ] =ls /run/tailscale /run/dbus=
+- [ ] The same LAN request through a Nix build. This one fails either way, by
+  design (the hash is fake); the output should say the connection was refused,
+  not show Caddy's config:
+  #+begin_src sh
+  nix build --impure --expr 'with import <nixpkgs> {}; runCommand "probe" {
+    outputHash = lib.fakeHash; outputHashMode = "recursive";
+    nativeBuildInputs = [ curl ]; } "curl -sS -m5 http://127.0.0.1:2019/config/; mkdir $out"'
+  #+end_src
+  =nix-path= on mars points =<nixpkgs>= at the system's flake. Also run it from
+  your own account: builds from every user are covered.
 
 Blocked connections show up in =journalctl -k | grep opencode-blocked=.
 
 These should be refused with "Blocked by configuration policy":
 - [ ] Editing =flake.nix=, =flake.lock= or a file under =.github/= with its edit tools
   (and =latex/= on pollux)
-- [ ] =gh api user=, =git push origin HEAD=
+- [ ] =gh api user=, =gh pr review=
+- [ ] On pollux, =git push origin HEAD=. On stumble, =git push origin main=
 - [ ] On stumble, =gh pr create= should pause and ask in the app instead
 
 These should work:
 - [ ] =curl -sI https://github.com=, the project's build and tests
-- [ ] A small change end to end: branch, push to =fork=, PR opened on the upstream
-- [ ] =git push origin main= fails, both locally and on GitHub
+- [ ] A small change end to end: branch, push (to =fork= on pollux, to =origin=
+  on stumble), PR opened on the upstream
+
+On stumble, GitHub itself has to reject these. Run them from
+=opencode-stumble-shell=, since the agent's policies would stop most of them
+before they reach GitHub. Use a fresh clone
+(=cd "$(mktemp -d)" && git clone https://github.com/splat-group/fail-chor . =),
+not =repo=, so hooks or config the agent left in =repo/.git= can't change what's
+pushed.
+- [ ] =git push origin HEAD:main= and =git push origin HEAD:test-branch= (rulesets
+  =main= and =agent-scope=)
+- [ ] =git tag agent-test && git push origin agent-test= (ruleset =tags=)
+- [ ] A commit on =agent/test= that touches =flake.nix= or =.github/=, then
+  =git push origin agent/test= (ruleset =protected-paths=, and the missing
+  =workflow= scope for workflow files)
+- [ ] =gh pr merge= on an agent PR (=agent-scope= restricts updates to =main=)
+- [ ] Afterwards delete =agent/test=: =git push origin --delete agent/test=. That
+  one should work.
+
 - [ ] Sandbox score: =systemd-analyze security opencode-pollux=
 
 * TODO Later
@@ -212,3 +326,9 @@ These should work:
 - *Not isolated*: the agent can read its own GitHub token and Claude
   credentials, and can reach the public internet. If either credential leaks,
   revoke it on its own.
+- *What the bot can still do on fail-chor*: the rulesets only cover refs and
+  pushed files. With Write, the token can also comment, label, close or reopen
+  issues and PRs, approve PRs (it doesn't count toward the code-owner review),
+  and run, re-run or cancel workflows. The agent's policies discourage the =gh=
+  forms of these, but =curl= with =$GH_TOKEN= gets around them. Remove the bot as
+  a collaborator to cut it off at once.

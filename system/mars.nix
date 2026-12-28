@@ -140,6 +140,8 @@
     #     stumble = {
     #       port = 4102;
     #       upstream = "splat-group/fail-chor";
+    #       # No fork: the bot pushes agent/* branches, limited by rulesets (SETUP.org)
+    #       fork = null;
     #       askBeforePR = true;
     #     };
     #   };
